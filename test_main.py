@@ -25,8 +25,24 @@ class NightWatchChecks(unittest.TestCase):
  def test_duplicates_and_payload_mismatch(self):
   e=copy.deepcopy(self.sample['deliveries'][0]['event']);n=main.Night(e)
   first=n.accept(e);self.assertEqual(n.accept(copy.deepcopy(e)),first)
+  redelivery=copy.deepcopy(e);redelivery['received_at']='2026-12-10T22:31:00+06:00'
+  self.assertEqual(n.accept(redelivery),first)
   changed=copy.deepcopy(e);changed['ts']='2026-12-10T22:30:01+06:00'
   self.assertEqual(n.accept(changed),(409,{'error':'PAYLOAD_MISMATCH'}))
+ def test_strictest_matched_decision_and_winning_reasons(self):
+  start=copy.deepcopy(self.sample['deliveries'][0]['event']);n=main.Night(start)
+  n.accept(start)
+  n.rules=[
+   {'id':'HOLD-1','priority':1,'enabled':True,'when':{'all':[]},'then':{'decision':'HOLD','reason':'SOCIAL_ENGINEERING_SCAM','freeze':False},'stop':False},
+   {'id':'DECLINE-1','priority':2,'enabled':True,'when':{'all':[]},'then':{'decision':'DECLINE','reason':'ACCOUNT_TAKEOVER','freeze':False},'stop':False},
+   {'id':'APPROVE-1','priority':3,'enabled':True,'when':{'all':[]},'then':{'decision':'APPROVE','reason':'NONE','freeze':False},'stop':False},
+  ]
+  event=copy.deepcopy(self.sample['deliveries'][5]['event'])
+  event.update(seq=2,session_id=start['session_id'])
+  _,resp=n.accept(event)
+  self.assertEqual(resp['decision'],'DECLINE')
+  self.assertEqual(resp['matched_rules'],['HOLD-1','DECLINE-1','APPROVE-1'])
+  self.assertEqual(resp['reason_codes'],['ACCOUNT_TAKEOVER'])
  def test_event_fields_are_evaluated_but_not_returned(self):
   rule={'id':'x','priority':1,'enabled':True,'text':'If the amount is 50000 Taka or more, decline it as account takeover, and don\'t check any further rules.'}
   compiled=main.compile_rule(rule)

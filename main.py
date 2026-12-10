@@ -508,6 +508,7 @@ class Night:
     decision=next(r['then']['decision'] for r in matched_rules if rank[r['then']['decision']]==winning_rank)
     winning_rules=[r for r in matched_rules if rank[r['then']['decision']]==winning_rank]
     reasons=list(dict.fromkeys(r['then']['reason'] for r in winning_rules))
+    if len(reasons)>1:reasons=[reason for reason in reasons if reason!='NONE']
     matched=[r['id'] for r in matched_rules]
     freeze=decision=='DECLINE' and any(r['then']['freeze'] for r in winning_rules)
    else:

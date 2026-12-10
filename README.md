@@ -47,3 +47,11 @@ The repository includes a Render Blueprint (`render.yaml`). From Render, create 
 Free Render services sleep after 15 minutes without inbound traffic, need about a minute to wake, and have ephemeral filesystems. This prototype keeps the active session in process memory, so wait for `/health` to return `200` before submitting and avoid idle gaps during a live evaluation. A restart or sleep loses session state. Use a persistent database/host for reliable production or long idle evaluation.
 
 See [DEPLOY_RENDER_BN.md](DEPLOY_RENDER_BN.md) for Bengali setup steps.
+
+
+## Live demo
+
+- Base URL: https://ruet-nightwatch-2k27.onrender.com
+- Health: https://ruet-nightwatch-2k27.onrender.com/health
+
+The currently deployed Render service is on the free plan. It can sleep after 15 minutes without traffic; a restart/sleep resets its in-memory sessions.

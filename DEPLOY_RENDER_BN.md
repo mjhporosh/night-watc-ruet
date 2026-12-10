@@ -2,6 +2,14 @@
 
 Render-এর free web service দিয়ে HTTPS demo চালানোর configuration repo-তে আছে। এই service idle থাকলে ঘুমায়, আর restart/sleep হলে session memory মুছে যায়। তাই এটি hackathon demo-এর জন্য; production-grade persistent hosting নয়।
 
+## ইতোমধ্যে live demo
+
+- Base URL: https://ruet-nightwatch-2k27.onrender.com
+- Health endpoint: https://ruet-nightwatch-2k27.onrender.com/health (`{"status":"ok"}` যাচাই করা হয়েছে)
+- Free instance; idle sleep/restart হলে session state হারাতে পারে.
+
+নিচের setup ধাপগুলো service-টি আবার তৈরি করতে হলে ব্যবহার করো.
+
 ## একবারের setup (তোমার Render account-এ)
 
 1. [Render-এ সাইন ইন/সাইন আপ](https://dashboard.render.com/register) করো। GitHub দিয়ে সাইন ইন করা যায়।

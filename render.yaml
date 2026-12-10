@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: night-watch-ruet
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health

@@ -38,3 +38,12 @@ Test suite Night 0, out-of-order delivery, duplicate/mismatch, strict facts, car
 Rule compiler deterministic phrase matching ব্যবহার করে। Night 0 এবং কিছু alternate phrasing, operators, lists, missing checks ও single `either/or` group pass করে; সব সম্ভাব্য desk paraphrase ও nested mixed boolean grouping-এর পূর্ণ parser এখনও নয়। তাই hidden tests-এর সঠিকতা নিশ্চিত নয়। Competition submission-এর আগে rule language §1.7 অনুযায়ী generated wording-এর পূর্ণ coverage দরকার।
 
 Vercel Container Functions stateless এবং instance বদলালে local memory/disk durable বা shared নয়; এই service-এর stateful flow-এর জন্য Vercel-এ external backing database লাগবে। Persistent disk-সহ single-instance host বা shared transactional database যুক্ত hosting দরকার.
+
+
+## Free demo deployment (Render)
+
+The repository includes a Render Blueprint (`render.yaml`). From Render, create a new Blueprint and connect this public GitHub repository. Select the `free` plan and Singapore region. Render provides HTTPS and checks `/health`.
+
+Free Render services sleep after 15 minutes without inbound traffic, need about a minute to wake, and have ephemeral filesystems. This prototype keeps the active session in process memory, so wait for `/health` to return `200` before submitting and avoid idle gaps during a live evaluation. A restart or sleep loses session state. Use a persistent database/host for reliable production or long idle evaluation.
+
+See [DEPLOY_RENDER_BN.md](DEPLOY_RENDER_BN.md) for Bengali setup steps.

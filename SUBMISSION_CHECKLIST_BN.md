@@ -1,20 +1,23 @@
-# RUET Night Watch — জমার আগে চেকলিস্ট
+# RUET Night Watch — অংশগ্রহণকারীর নিজের checklist
 
-- [x] `GET /health` এবং `POST /decide` handler প্রস্তুত
-- [x] Night 0 sample event flow-র regression check
-- [x] duplicate, payload mismatch, out-of-order event, balance, hold, freeze, verdict এবং SQLite recovery checks
-- [x] Python 3.11+ এবং Docker run configuration
-- [ ] Rule Language PDF-এর সব grammar/operator ও paraphrase-এ পূর্ণ coverage; এখনকার compiler সীমিত
-- [ ] Service public HTTPS URL-এ deploy; local SQLite হলে persistent disk-সহ single instance
-- [ ] GitHub repository-க்கு code push
-- [ ] Deployed URL-এ `/health` এবং বাস্তব `/decide` request যাচাই
-- [ ] Demo/tie-breaker video রেকর্ড করে submission-এ video URL দেওয়া
-- [ ] Organizer submission form-এ base URL, repository URL, video URL ও tie-breaker details জমা
+এই ফাইল, deployment guide, আর video guide—নিজের কাজ গুছানোর notes। এগুলো API-এর বাধ্যতামূলক অংশ নয়; organizer যা চেয়েছেন সেটাই submission-এ দিতে হবে।
 
-## লোকাল রান
+## বর্তমান অবস্থা
+
+- [x] `GET /health` এবং `POST /decide` endpoint প্রস্তুত
+- [x] Night 0 sample এবং out-of-order delivery test
+- [x] clarification অনুযায়ী rule decision precedence: `DECLINE > HOLD > APPROVE`
+- [x] `reason_codes` শুধু winning decision-এর matched rules থেকে
+- [x] duplicate delivery-তে `received_at` পার্থক্য উপেক্ষা
+- [x] GitHub Actions checks সফল
+- [x] Render-এ সর্বশেষ code deploy; live `/health` HTTP 200
+- [ ] Rule Language-এর সব grammar, nested grouping ও paraphrase-এ পূর্ণ coverage এখনো নিশ্চিত নয়
+- [ ] Demo/tie-breaker video record করে organizer-কে link দেওয়া
+- [ ] Organizer-এর submission form পূরণ করে repository, service URL, video ও tie-breaker details দেওয়া
+
+## দরকার হলে local run
 
 ```bash
-cd night-watch
 python3 main.py
 ```
 
@@ -25,11 +28,11 @@ curl -i http://localhost:8000/health
 python3 -m unittest -v test_main.py
 ```
 
-Docker image:
+Docker:
 
 ```bash
 docker build -t night-watch .
 docker run --rm -e PORT=8000 -p 8000:8000 night-watch
 ```
 
-Persistent single-instance host-এ `STATE_DB=/data/nightwatch.sqlite3` সেট করে `/data`-কে persistent disk হিসেবে mount করতে হবে। একাধিক instance চালালে shared transactional state/locking দরকার।
+Render free service idle হলে sleep করে এবং restart/sleep-এ in-memory session হারাতে পারে। Demo/evaluation-এর আগে health endpoint জাগিয়ে নাও; continuous state retention নিশ্চিত করতে persistent single-instance storage বা shared transactional database প্রয়োজন।

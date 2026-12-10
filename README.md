@@ -55,3 +55,7 @@ See [DEPLOY_RENDER_BN.md](DEPLOY_RENDER_BN.md) for Bengali setup steps.
 - Health: https://ruet-nightwatch-2k27.onrender.com/health
 
 The currently deployed Render service is on the free plan. It can sleep after 15 minutes without traffic; a restart/sleep resets its in-memory sessions.
+
+### Live smoke check
+
+A public `POST /decide` smoke check returned `200`: a unique session was initialized, the Night 0 sequence was submitted, and a synthetic high-amount transfer matched `R-ATO-02`, returned `DECLINE` with a `FREEZE` action. Replaying the same sequence returned the same response. This verifies the deployed route for that sample flow; it does not establish full natural-language rule coverage.

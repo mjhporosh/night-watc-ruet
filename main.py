@@ -455,14 +455,21 @@ class Night:
   elif bal<amount:decision='DECLINE';reasons=['INSUFFICIENT_FUNDS'];matched=[];facts={}
   else:
    engine_facts=allfacts(self.rules,e,self,bal);facts={k:v for k,v in engine_facts.items() if not k.startswith('event.')}
-   decision=self.default['decision'];reasons=[self.default['reason']];matched=[];freeze=False
+   matched_rules=[];freeze=False
    for r in sorted((x for x in self.rules if x['enabled']),key=lambda x:(x['priority'],x['id'])):
     if eval_cond(r['when'],engine_facts):
-     if not matched:reasons=[]
-     decision=r['then']['decision']
-     matched.append(r['id']);reasons.append(r['then']['reason']);freeze=freeze or (r['then']['decision']=='DECLINE' and r['then']['freeze'])
+     matched_rules.append(r)
      if r['stop']:break
-   if not reasons:reasons=['NONE']
+   if matched_rules:
+    rank={'APPROVE':0,'HOLD':1,'DECLINE':2}
+    winning_rank=max(rank[r['then']['decision']] for r in matched_rules)
+    decision=next(r['then']['decision'] for r in matched_rules if rank[r['then']['decision']]==winning_rank)
+    winning_rules=[r for r in matched_rules if rank[r['then']['decision']]==winning_rank]
+    reasons=list(dict.fromkeys(r['then']['reason'] for r in winning_rules))
+    matched=[r['id'] for r in matched_rules]
+    freeze=decision=='DECLINE' and any(r['then']['freeze'] for r in winning_rules)
+   else:
+    decision=self.default['decision'];reasons=[self.default['reason']];matched=[]
   if decision=='HOLD':
    hour=dt(e['ts']).strftime('%Y-%m-%dT%H'); used=self.capacity.get(hour,0)
    if used>=self.hold_capacity:decision='APPROVE';reasons=['HOLD_CAPACITY_EXCEEDED']
@@ -483,12 +490,15 @@ class Night:
   self.expected=d['expected'];self.timeout=d['timeout'];self.accounts=d['accounts'];self.customer_accounts=d['customer_accounts'];self.frozen=set(d['frozen']);self.holds={int(k):v for k,v in d['holds'].items()};self.capacity=d['capacity'];self.rules=d['rules'];self.default=d['default'];self.history=d['history'];self.events_by_seq={int(k):v for k,v in d['events_by_seq'].items()};self.fraud_cp=set(d['fraud_cp']);self.benef={tuple(k):v for k,v in d['benef']};self.ended=d['ended'];self.hold_capacity=d['hold_capacity'];self.initial_compile_failed=d['initial_compile_failed'];self.responses={int(k):tuple(v) for k,v in d['responses'].items()};self.payloads={int(k):v for k,v in d['payloads'].items()}
   return self
  def accept(self,e):
-  seq=e['seq']; raw=json.dumps(e,sort_keys=True,separators=(',',':'))
+  seq=e['seq']; identity={k:v for k,v in e.items() if k!='received_at'}
+  raw=json.dumps(identity,sort_keys=True,separators=(',',':'))
   with self.lock:
    if seq in self.payloads and self.payloads[seq]!=raw:return 409,{'error':'PAYLOAD_MISMATCH'}
    if seq in self.responses:return self.responses[seq]
    if seq<self.expected:return 409,{'error':'STALE_SEQ'}
-   self.payloads[seq]=raw; self.pending[seq]=e
+   if seq not in self.payloads:
+    self.payloads[seq]=raw
+    self.pending[seq]=e
    deadline=time.monotonic()+self.timeout
    while seq not in self.responses:
     while self.expected in self.pending:

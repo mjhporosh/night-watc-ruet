@@ -128,6 +128,9 @@ def factnames(text):
 
 def _spoken_value(rest, fact):
  rest=rest.strip()
+ if fact=='event.customer.age_band':
+  m=re.match(r'(60\+|60 or more|18-25|26-35|36-45|46-59)',rest,re.I)
+  if m:return ('60+' if m.group(1).lower()=='60 or more' else m.group(1)),m.end()
  rest=re.sub(r'^(?:the number\s+|number\s+|the string\s+|string\s+)', '', rest, flags=re.I)
  m=re.match(r'(true|false|null|-?\d+|"(?:[^"\\]|\\.)*")',rest,re.I)
  if m:
@@ -148,7 +151,7 @@ def _spoken_value(rest, fact):
   for phrase,value in [('student','STUDENT'),('salaried','SALARIED'),('business','BUSINESS'),('elderly','ELDERLY'),('expat family','EXPAT_FAMILY'),('general','GENERAL')]:
    if rest.lower().startswith(phrase):return value,len(phrase)
  if fact=='event.customer.age_band':
-  m=re.match(r'(18-25|26-35|36-45|46-59|60\+|60 or more)',rest,re.I)
+  m=re.match(r'(60\+|60 or more|18-25|26-35|36-45|46-59)',rest,re.I)
   if m:return ('60+' if m.group(1).lower()=='60 or more' else m.group(1)),m.end()
  if fact=='event.type':
   vals=sorted(TYPES,key=len,reverse=True)
@@ -166,22 +169,37 @@ def _spoken_value(rest, fact):
  return None,0
 
 def _spoken_list(text,fact):
- quoted=re.findall(r'"(?:[^"\\]|\\.)*"',text)
- if quoted:return [json.loads(v) for v in quoted]
- if 'empty list' in text.lower():return []
- # Published enum and scalar lists are spoken without quotes; strip explanatory tails.
- body=re.split(r',?\s*(?:which is|that is)',text,maxsplit=1,flags=re.I)[0]
- body=re.sub(r'\b(?:and|or)\b', ',', body, flags=re.I)
- out=[]
- for token in (x.strip(' .,:;') for x in body.split(',')):
-  if not token:continue
-  v,n=_spoken_value(token,fact)
-  if n:out.append(v)
-  elif fact=='event.rail' and token.upper() in ('NPSB','BEFTN','RTGS','INTERNAL'):out.append(token.upper())
-  elif fact=='event.entry_mode' and token.upper() in ('ONLINE','POS'):out.append(token.upper())
-  elif fact=='event.verdict' and token.upper() in ('FRAUD','LEGIT'):out.append(token.upper())
-  elif fact=='event.customer.segment' and token.upper() in ('STUDENT','SALARIED','BUSINESS','ELDERLY','EXPAT_FAMILY','GENERAL'):out.append(token.upper())
- return out
+ text=text.strip()
+ if 'empty list' in text.lower():return [],min((m.start() for m in re.finditer(r'\bwhich is\b',text,re.I)),default=len(text))
+ values=[];pos=0
+ first=re.match(r'\s*(?:values?\s+)?("(?:[^"\\]|\\.)*")',text)
+ if first:
+  pos=first.start()
+  while True:
+   m=re.match(r'\s*("(?:[^"\\]|\\.)*")',text[pos:])
+   if not m:break
+   try:values.append(json.loads(m.group(1)))
+   except Exception:break
+   pos+=m.end()
+   sep=re.match(r'\s*(?:,\s*(?:and\s+|or\s+)?|\b(?:and|or)\s+)',text[pos:],re.I)
+   if not sep:break
+   nextpos=pos+sep.end()
+   if not re.match(r'"',text[nextpos:]):break
+   pos=nextpos
+  return values,pos
+ while pos<len(text):
+  sep=re.match(r'\s*(?::\s*)?',text[pos:])
+  if sep:pos+=sep.end()
+  value,n=_spoken_value(text[pos:],fact)
+  if not n:break
+  values.append(value);pos+=n
+  sep=re.match(r'\s*(?:,\s*(?:and\s+|or\s+)?|\b(?:and|or)\s+)',text[pos:],re.I)
+  if not sep:break
+  nextpos=pos+sep.end()
+  value2,n2=_spoken_value(text[nextpos:],fact)
+  if not n2:break
+  pos=nextpos
+ return values,pos
 
 def compile_rule(rule):
  s=rule['text']; surface=re.sub(r'"(?:[^"\\]|\\.)*"',lambda m:' '*len(m.group(0)),s); low=surface.lower(); found=factnames(s); pieces=[]
@@ -195,7 +213,7 @@ def compile_rule(rule):
    if fact=='event.customer.segment':
     inferred=next((v for phrase,v in [('student','STUDENT'),('salaried','SALARIED'),('business','BUSINESS'),('elderly','ELDERLY'),('expat family','EXPAT_FAMILY'),('general','GENERAL')] if phrase in alias.lower()),None)
    if fact=='event.customer.age_band':
-    m_age=re.search(r'(18-25|26-35|36-45|46-59|60\+|60 or more)',alias,re.I)
+    m_age=re.search(r'(60\+|60 or more|18-25|26-35|36-45|46-59)',alias,re.I)
     if m_age:inferred='60+' if m_age.group(1).lower()=='60 or more' else m_age.group(1)
    if inferred is not None:
     pieces.append({'fact':fact,'op':'eq','value':inferred,'_pos':at,'_end':at+len(alias)});break
@@ -225,19 +243,20 @@ def compile_rule(rule):
    m=re.match(r'\s*(?:is\s+)?(is one of|one of these|is none of|none of these|contains any of these, ignoring case)',tail,re.I)
    if m:
     opword=m.group(1).lower(); rest=tail[m.end():]
-    vals=_spoken_list(rest,fact)
+    vals,used=_spoken_list(rest,fact)
     if opword.startswith('contains'):op='contains_any';val=vals
     else:op='in' if 'one of' in opword and not opword.startswith('is none') and not opword.startswith('none') else 'not_in';val=vals
-    pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+m.end()+len(rest)});break
+    pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+m.end()+used});break
    m=re.match(r'\s*(?:is\s+)?(at least|no more than|more than|less than|is not equal to|is something other than|is equal to|equals?|is|contains any of these, ignoring case)\s+(.*)',tail,re.I)
    if not m:continue
    opword=m.group(1).lower(); rest=m.group(2)
    op={'at least':'gte','no more than':'lte','more than':'gt','less than':'lt','is not equal to':'neq','is something other than':'neq','is equal to':'eq','equals':'eq','equal':'eq','is':'eq','contains any of these, ignoring case':'contains_any'}.get(opword)
-   if op=='contains_any':val=re.findall(r'"((?:[^"\\]|\\.)*)"',rest); endpos=m.end()+len(rest)
+   if op=='contains_any':
+    val,used=_spoken_list(rest,fact); endpos=m.start(2)+used
    else:
     val,n=_spoken_value(rest,fact)
     if n==0:continue
-    endpos=m.end()+n
+    endpos=m.start(2)+n
    if op is None:continue
    pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+endpos});break
  # Undefined keywords intentionally evaluate as missing, per the published rule language.
@@ -261,7 +280,7 @@ def compile_rule(rule):
   opword=m.group('op').lower(); rest=m.group('value').strip()
   op={'is not equal to':'neq','is something other than':'neq','is at least':'gte','at least':'gte','no more than':'lte','more than':'gt','less than':'lt','is one of':'in','is none of':'not_in','is':'eq','equals':'eq','equal':'eq'}.get(opword)
   if op in ('in','not_in'):
-   value=_spoken_list(rest,'__unknown__')
+   value,_=_spoken_list(rest,'__unknown__')
   elif op=='is_missing':value=None
   else:value,n=_spoken_value(rest,'__unknown__')
   pieces.append({'fact':'__unknown__','op':op,'value':value,'_pos':m.start('name'),'_end':m.end()})
@@ -269,25 +288,39 @@ def compile_rule(rule):
  for m in re.finditer(r'(?:(?:at least)\s+(\d+)|(\d+)\s+or more)\s+outgoing payment.{0,180}?in the (10|15|20|25|30|60) minutes before',surface,re.I):
   key='f.out_cnt_60m' if m.group(3)=='60' else 'f.out_count_'+m.group(3)+'m'
   if not any(p['fact']==key for p in pieces):pieces.append({'fact':key,'op':'gte','value':int(m.group(1) or m.group(2)),'_pos':m.start(),'_end':m.end()})
- # Group alternatives explicitly introduced by the desk; all remaining tests are conjunctive.
+ # Build each explicit either/any-one group only through its own OR-linked items.
  pieces.sort(key=lambda x:x['_pos'])
- either=re.search(r'\b(?:either|any one of these|any one of the following)\b',low)
  outcomes=[p for p in (low.find('approve it'),low.find('hold it'),low.find('decline it')) if p>=0]
  outcome=min(outcomes,default=len(low))
  condition_intro=re.search(r'\b(?:if|when)\b',low)
  cond_start=condition_intro.start() if condition_intro else 0
  cond_end=outcome if outcome>cond_start else len(low)
- for marker in ("once that matches","and don\'t check any further rules","and do not check any further rules","and keep checking the rest"):
+ for marker in ("once that matches","and don't check any further rules","and do not check any further rules","and keep checking the rest"):
   pos=low.find(marker,cond_start)
   if pos>=0:cond_end=min(cond_end,pos)
- if either:
-  alt=[x for x in pieces if either.start()<=x['_pos']<cond_end]
-  rest=[x for x in pieces if x not in alt]
-  nodes=[{k:v for k,v in x.items() if not k.startswith('_')} for x in rest]
-  if alt:nodes.append({'any':[{k:v for k,v in x.items() if not k.startswith('_')} for x in alt]})
-  cond={'all':nodes}
- else:
-  cond={'all':[{k:v for k,v in x.items() if not k.startswith('_')} for x in pieces]}
+ groups=[]
+ marker_re=re.compile(r'\b(?:either|any one of these|any one of the following)\b',re.I)
+ for marker in marker_re.finditer(low,cond_start,cond_end):
+  first=next((i for i,p in enumerate(pieces) if marker.end()<=p['_pos']<cond_end),None)
+  if first is None:continue
+  indexes=[first];j=first
+  while j+1<len(pieces) and pieces[j+1]['_pos']<cond_end:
+   gap=low[pieces[j]['_end']:pieces[j+1]['_pos']]
+   has_or=bool(re.search(r'\bor\b',gap,re.I))
+   has_and=bool(re.search(r'\band\b',gap,re.I))
+   if has_or and not has_and:indexes.append(j+1);j+=1
+   else:break
+  if len(indexes)>1:groups.append(indexes)
+ group_by_start={g[0]:g for g in groups};used=set();nodes=[];i=0
+ while i<len(pieces):
+  if i in used:i+=1;continue
+  group=group_by_start.get(i)
+  if group:
+   children=[{k:v for k,v in pieces[j].items() if not k.startswith('_')} for j in group]
+   nodes.append({'any':children});used.update(group);i+=1
+  else:
+   nodes.append({k:v for k,v in pieces[i].items() if not k.startswith('_')});i+=1
+ cond={'all':nodes}
  if pieces and re.search(r'\bit is not the case that\b',low[:pieces[0]['_pos']]):cond={'not':cond}
  if not pieces:
   if 'empty list of conditions' in low and 'always true' in low:cond={'all':[]}
@@ -655,3 +688,4 @@ class Handler(BaseHTTPRequestHandler):
   status,body=n.accept(e);self.send(status,body)
  def log_message(self,*args):pass
 if __name__=='__main__':ThreadingHTTPServer(('0.0.0.0',int(__import__('os').environ.get('PORT','8000'))),Handler).serve_forever()
+

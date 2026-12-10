@@ -35,14 +35,22 @@ class NightWatchChecks(unittest.TestCase):
   n.rules=[
    {'id':'HOLD-1','priority':1,'enabled':True,'when':{'all':[]},'then':{'decision':'HOLD','reason':'SOCIAL_ENGINEERING_SCAM','freeze':False},'stop':False},
    {'id':'DECLINE-1','priority':2,'enabled':True,'when':{'all':[]},'then':{'decision':'DECLINE','reason':'ACCOUNT_TAKEOVER','freeze':False},'stop':False},
-   {'id':'APPROVE-1','priority':3,'enabled':True,'when':{'all':[]},'then':{'decision':'APPROVE','reason':'NONE','freeze':False},'stop':False},
+   {'id':'DECLINE-2','priority':3,'enabled':True,'when':{'all':[]},'then':{'decision':'DECLINE','reason':'NONE','freeze':False},'stop':False},
+   {'id':'APPROVE-1','priority':4,'enabled':True,'when':{'all':[]},'then':{'decision':'APPROVE','reason':'NONE','freeze':False},'stop':False},
   ]
   event=copy.deepcopy(self.sample['deliveries'][5]['event'])
   event.update(seq=2,session_id=start['session_id'])
   _,resp=n.accept(event)
   self.assertEqual(resp['decision'],'DECLINE')
-  self.assertEqual(resp['matched_rules'],['HOLD-1','DECLINE-1','APPROVE-1'])
+  self.assertEqual(resp['matched_rules'],['HOLD-1','DECLINE-1','DECLINE-2','APPROVE-1'])
   self.assertEqual(resp['reason_codes'],['ACCOUNT_TAKEOVER'])
+ def test_none_is_kept_when_it_is_the_only_winning_reason(self):
+  start=copy.deepcopy(self.sample['deliveries'][0]['event']);n=main.Night(start)
+  n.accept(start)
+  n.rules=[{'id':'NO-REASON','priority':1,'enabled':True,'when':{'all':[]},'then':{'decision':'APPROVE','reason':'NONE','freeze':False},'stop':False}]
+  event=copy.deepcopy(self.sample['deliveries'][5]['event']);event.update(seq=2,session_id=start['session_id'])
+  _,resp=n.accept(event)
+  self.assertEqual(resp['reason_codes'],['NONE'])
  def test_event_fields_are_evaluated_but_not_returned(self):
   rule={'id':'x','priority':1,'enabled':True,'text':'If the amount is 50000 Taka or more, decline it as account takeover, and don\'t check any further rules.'}
   compiled=main.compile_rule(rule)

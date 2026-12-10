@@ -50,6 +50,10 @@ class NightWatchChecks(unittest.TestCase):
   self.assertTrue(main.eval_cond(compiled['when'],facts))
   self.assertTrue(main.test_leaf(True,'eq',True))
   self.assertFalse(main.test_leaf(True,'eq',1))
+ def test_cash_count_feature_groups_by_customer(self):
+  current={'type':'MFS_CASHOUT','ts':'2026-12-10T23:00:00+06:00','account_id':'A1','customer':{'id':'C1'}}
+  hist=[{'event':{'type':'MFS_CASHOUT','ts':'2026-12-10T22:59:00+06:00','account_id':'A2','customer':{'id':'C1'}}},{'event':{'type':'TRANSFER','ts':'2026-12-10T22:59:30+06:00','account_id':'A1','customer':{'id':'C1'}}}]
+  self.assertEqual(main.calc_feature('f.cash_count_60m',current,hist),1)
  def test_card_features_group_by_card_id(self):
   current={'type':'CARD_TXN','seq':4,'ts':'2026-12-10T23:00:00+06:00','account_id':'A1','customer':{'id':'C1'},'card_id':'CARD-A','amount':50}
   hist=[{'event':{'type':'CARD_TXN','seq':1,'ts':'2026-12-10T22:59:00+06:00','account_id':'A1','customer':{'id':'C1'},'card_id':'CARD-B','amount':20}}, {'event':{'type':'CARD_TXN','seq':2,'ts':'2026-12-10T22:59:30+06:00','account_id':'A1','customer':{'id':'C1'},'card_id':'CARD-A','amount':30}}]
@@ -120,6 +124,11 @@ class NightWatchChecks(unittest.TestCase):
   leaves=cond['all']
   self.assertEqual(leaves[1],{'fact':'event.rail','op':'in','value':['NPSB','RTGS']})
   self.assertEqual(leaves[2],{'fact':'event.memo','op':'contains_any','value':['Cash','Gift']})
+ def test_repeated_fact_conditions_are_both_compiled(self):
+  rule={'id':'x','priority':1,'enabled':True,'text':'If both the amount is 1000 Taka or more and the amount is less than 5000 Taka, hold it for the analysts as a social engineering scam and keep checking the rest.'}
+  cond=main.compile_rule(rule)['when']
+  self.assertTrue(main.eval_cond(cond,{'event.amount':1500}))
+  self.assertFalse(main.eval_cond(cond,{'event.amount':6000}))
  def test_age_band_60_plus_is_not_number_60(self):
   rule={'id':'x','priority':1,'enabled':True,'text':'If the customer age band is 60+, approve it with no fraud reason and keep checking the rest.'}
   cond=main.compile_rule(rule)['when']

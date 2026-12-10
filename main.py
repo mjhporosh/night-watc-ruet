@@ -205,60 +205,61 @@ def compile_rule(rule):
  s=rule['text']; surface=re.sub(r'"(?:[^"\\]|\\.)*"',lambda m:' '*len(m.group(0)),s); low=surface.lower(); found=factnames(s); pieces=[]
  for fact in sorted(found,key=lambda x:max((len(p) for p in ALIASES.get(x,[x])),default=0),reverse=True):
   for alias in sorted(ALIASES.get(fact,[fact]),key=len,reverse=True):
-   at=low.find(alias.lower())
-   if at<0:continue
-   tail=s[at+len(alias):]
-   # Published enum descriptions may themselves name the value without an explicit comparator.
-   inferred=None
-   if fact=='event.customer.segment':
-    inferred=next((v for phrase,v in [('student','STUDENT'),('salaried','SALARIED'),('business','BUSINESS'),('elderly','ELDERLY'),('expat family','EXPAT_FAMILY'),('general','GENERAL')] if phrase in alias.lower()),None)
-   if fact=='event.customer.age_band':
-    m_age=re.search(r'(60\+|60 or more|18-25|26-35|36-45|46-59)',alias,re.I)
-    if m_age:inferred='60+' if m_age.group(1).lower()=='60 or more' else m_age.group(1)
-   if inferred is not None:
-    pieces.append({'fact':fact,'op':'eq','value':inferred,'_pos':at,'_end':at+len(alias)});break
-   if fact=='event.success' and alias.lower() in ('login failed','failed login','login succeeded','successful login'):
-    pieces.append({'fact':fact,'op':'eq','value':alias.lower() in ('login succeeded','successful login'),'_pos':at,'_end':at+len(alias)});break
-   # The affirmative description itself is the boolean test for these facts.
-   if fact=='counterparty.is_new' and 'never paid' in alias.lower():
-    pieces.append({'fact':fact,'op':'eq','value':True,'_pos':at,'_end':at+len(alias)});break
-   if fact=='counterparty.confirmed_fraud' and ('confirmed as a fraudster' in alias.lower() or 'confirmed fraudster' in alias.lower()):
-    pieces.append({'fact':fact,'op':'eq','value':True,'_pos':at,'_end':at+len(alias)});break
-   if fact=='f.mins_since_sim_swap':
-    m=re.match(r'\s*(\d+)\s+minutes? ago or less',tail,re.I)
+   for match in re.finditer(re.escape(alias.lower()),low):
+    at=match.start()
+    if at<0:continue
+    tail=s[at+len(alias):]
+    # Published enum descriptions may themselves name the value without an explicit comparator.
+    inferred=None
+    if fact=='event.customer.segment':
+     inferred=next((v for phrase,v in [('student','STUDENT'),('salaried','SALARIED'),('business','BUSINESS'),('elderly','ELDERLY'),('expat family','EXPAT_FAMILY'),('general','GENERAL')] if phrase in alias.lower()),None)
+    if fact=='event.customer.age_band':
+     m_age=re.search(r'(60\+|60 or more|18-25|26-35|36-45|46-59)',alias,re.I)
+     if m_age:inferred='60+' if m_age.group(1).lower()=='60 or more' else m_age.group(1)
+    if inferred is not None:
+     pieces.append({'fact':fact,'op':'eq','value':inferred,'_pos':at,'_end':at+len(alias)});continue
+    if fact=='event.success' and alias.lower() in ('login failed','failed login','login succeeded','successful login'):
+     pieces.append({'fact':fact,'op':'eq','value':alias.lower() in ('login succeeded','successful login'),'_pos':at,'_end':at+len(alias)});continue
+    # The affirmative description itself is the boolean test for these facts.
+    if fact=='counterparty.is_new' and 'never paid' in alias.lower():
+     pieces.append({'fact':fact,'op':'eq','value':True,'_pos':at,'_end':at+len(alias)});continue
+    if fact=='counterparty.confirmed_fraud' and ('confirmed as a fraudster' in alias.lower() or 'confirmed fraudster' in alias.lower()):
+     pieces.append({'fact':fact,'op':'eq','value':True,'_pos':at,'_end':at+len(alias)});continue
+    if fact=='f.mins_since_sim_swap':
+     m=re.match(r'\s*(\d+)\s+minutes? ago or less',tail,re.I)
+     if m:
+      pieces.append({'fact':fact,'op':'lte','value':int(m.group(1)),'_pos':at,'_end':at+len(alias)+m.end()});continue
+    if fact.startswith('f.failed_logins_'):
+     m=re.match(r'\s*(\d+) or more times',tail,re.I)
+     if m:
+      pieces.append({'fact':fact,'op':'gte','value':int(m.group(1)),'_pos':at,'_end':at+len(alias)+m.end()});continue
+    # A value-first boundary is spoken as “X or more/less”.
+    m=re.match(r'\s*(?:is\s+)?(-?\d+)\s*(?:Taka|minutes?|times|days)?\s+(or more|or less)',tail,re.I)
     if m:
-     pieces.append({'fact':fact,'op':'lte','value':int(m.group(1)),'_pos':at,'_end':at+len(alias)+m.end()});break
-   if fact.startswith('f.failed_logins_'):
-    m=re.match(r'\s*(\d+) or more times',tail,re.I)
+     pieces.append({'fact':fact,'op':'gte' if m.group(2).lower()=='or more' else 'lte','value':int(m.group(1)),'_pos':at,'_end':at+len(alias)+m.end()});continue
+    # Missing tests and list operators.
+    m=re.match(r'\s*(?:is\s+)?(is missing or null|missing or null|is missing|null)',tail,re.I)
     if m:
-     pieces.append({'fact':fact,'op':'gte','value':int(m.group(1)),'_pos':at,'_end':at+len(alias)+m.end()});break
-   # A value-first boundary is spoken as “X or more/less”.
-   m=re.match(r'\s*(?:is\s+)?(-?\d+)\s*(?:Taka|minutes?|times|days)?\s+(or more|or less)',tail,re.I)
-   if m:
-    pieces.append({'fact':fact,'op':'gte' if m.group(2).lower()=='or more' else 'lte','value':int(m.group(1)),'_pos':at,'_end':at+len(alias)+m.end()});break
-   # Missing tests and list operators.
-   m=re.match(r'\s*(?:is\s+)?(is missing or null|missing or null|is missing|null)',tail,re.I)
-   if m:
-    pieces.append({'fact':fact,'op':'is_missing','value':None,'_pos':at,'_end':at+len(alias)+m.end()});break
-   m=re.match(r'\s*(?:is\s+)?(is one of|one of these|is none of|none of these|contains any of these, ignoring case)',tail,re.I)
-   if m:
-    opword=m.group(1).lower(); rest=tail[m.end():]
-    vals,used=_spoken_list(rest,fact)
-    if opword.startswith('contains'):op='contains_any';val=vals
-    else:op='in' if 'one of' in opword and not opword.startswith('is none') and not opword.startswith('none') else 'not_in';val=vals
-    pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+m.end()+used});break
-   m=re.match(r'\s*(?:is\s+)?(at least|no more than|more than|less than|is not equal to|is something other than|is equal to|equals?|is|contains any of these, ignoring case)\s+(.*)',tail,re.I)
-   if not m:continue
-   opword=m.group(1).lower(); rest=m.group(2)
-   op={'at least':'gte','no more than':'lte','more than':'gt','less than':'lt','is not equal to':'neq','is something other than':'neq','is equal to':'eq','equals':'eq','equal':'eq','is':'eq','contains any of these, ignoring case':'contains_any'}.get(opword)
-   if op=='contains_any':
-    val,used=_spoken_list(rest,fact); endpos=m.start(2)+used
-   else:
-    val,n=_spoken_value(rest,fact)
-    if n==0:continue
-    endpos=m.start(2)+n
-   if op is None:continue
-   pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+endpos});break
+     pieces.append({'fact':fact,'op':'is_missing','value':None,'_pos':at,'_end':at+len(alias)+m.end()});continue
+    m=re.match(r'\s*(?:is\s+)?(is one of|one of these|is none of|none of these|contains any of these, ignoring case)',tail,re.I)
+    if m:
+     opword=m.group(1).lower(); rest=tail[m.end():]
+     vals,used=_spoken_list(rest,fact)
+     if opword.startswith('contains'):op='contains_any';val=vals
+     else:op='in' if 'one of' in opword and not opword.startswith('is none') and not opword.startswith('none') else 'not_in';val=vals
+     pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+m.end()+used});continue
+    m=re.match(r'\s*(?:is\s+)?(at least|no more than|more than|less than|is not equal to|is something other than|is equal to|equals?|is|contains any of these, ignoring case)\s+(.*)',tail,re.I)
+    if not m:continue
+    opword=m.group(1).lower(); rest=m.group(2)
+    op={'at least':'gte','no more than':'lte','more than':'gt','less than':'lt','is not equal to':'neq','is something other than':'neq','is equal to':'eq','equals':'eq','equal':'eq','is':'eq','contains any of these, ignoring case':'contains_any'}.get(opword)
+    if op=='contains_any':
+     val,used=_spoken_list(rest,fact); endpos=m.start(2)+used
+    else:
+     val,n=_spoken_value(rest,fact)
+     if n==0:continue
+     endpos=m.start(2)+n
+    if op is None:continue
+    pieces.append({'fact':fact,'op':op,'value':val,'_pos':at,'_end':at+len(alias)+endpos});continue
  # Undefined keywords intentionally evaluate as missing, per the published rule language.
  unknown_missing=re.compile(r'\b(?:if|when|and|or|either|both|that|where)\s+(?:the\s+)?(?P<name>[a-z][a-z \'-]{1,70}?)\s+is missing or null\b',re.I)
  for m in unknown_missing.finditer(surface):
@@ -288,6 +289,13 @@ def compile_rule(rule):
  for m in re.finditer(r'(?:(?:at least)\s+(\d+)|(\d+)\s+or more)\s+outgoing payment.{0,180}?in the (10|15|20|25|30|60) minutes before',surface,re.I):
   key='f.out_cnt_60m' if m.group(3)=='60' else 'f.out_count_'+m.group(3)+'m'
   if not any(p['fact']==key for p in pieces):pieces.append({'fact':key,'op':'gte','value':int(m.group(1) or m.group(2)),'_pos':m.start(),'_end':m.end()})
+ # Repeated aliases can find the same atom through more than one wording; keep one exact copy.
+ unique=[]
+ for piece in sorted(pieces,key=lambda x:(x['_pos'],-(x['_end']-x['_pos']))):
+  same_value=json.dumps(piece.get('value'),sort_keys=True,ensure_ascii=False)
+  duplicate=any(old['fact']==piece['fact'] and old['op']==piece['op'] and json.dumps(old.get('value'),sort_keys=True,ensure_ascii=False)==same_value and not (piece['_end']<=old['_pos'] or piece['_pos']>=old['_end']) for old in unique)
+  if not duplicate:unique.append(piece)
+ pieces=unique
  # Build each explicit either/any-one group only through its own OR-linked items.
  pieces.sort(key=lambda x:x['_pos'])
  outcomes=[p for p in (low.find('approve it'),low.find('hold it'),low.find('decline it')) if p>=0]
@@ -396,6 +404,7 @@ def calc_feature(key,e,hist):
   elif kind in ('card_count','card_max','small_card') and xt=='CARD_TXN' and (kind!='small_card' or x.get('amount',0)<=100):selected.append(x)
   elif kind in ('cash_max','cash_count') and xt=='MFS_CASHOUT':selected.append(x)
   elif kind=='cp_senders' and xt=='TRANSFER':selected.append(x)
+  elif kind=='cash_customer' and xt=='MFS_CASHOUT':selected.append(x)
   elif kind=='cust_amt' and xt in ('TRANSFER','LOGIN'):selected.append(x)
   elif kind=='dev_big' and xt in ('TRANSFER','MFS_CASHOUT') and x.get('amount',0)>=10000:selected.append(x)
   elif kind=='dev_fail' and xt=='LOGIN' and x.get('success') is False:selected.append(x)

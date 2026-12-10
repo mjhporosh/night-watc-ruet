@@ -107,6 +107,24 @@ class NightWatchChecks(unittest.TestCase):
   self.assertFalse(main.eval_cond(c,{'event.customer.segment':'STUDENT'}))
   r['text']='If the risk score is missing or null, approve it with no fraud reason and keep checking the rest.'
   c=main.compile_rule(r)['when'];self.assertTrue(main.eval_cond(c,{'__unknown__':None}))
+ def test_nested_any_group_does_not_absorb_following_and(self):
+  rule={'id':'x','priority':1,'enabled':True,'text':'If either the customer segment is STUDENT or the customer age band is 60+, and the amount is 50000 Taka or more, hold it for the analysts as a social engineering scam and keep checking the rest.'}
+  cond=main.compile_rule(rule)['when']
+  self.assertTrue(main.eval_cond(cond,{'event.customer.segment':'STUDENT','event.customer.age_band':'18-25','event.amount':50000}))
+  self.assertTrue(main.eval_cond(cond,{'event.customer.segment':'GENERAL','event.customer.age_band':'60+','event.amount':50000}))
+  self.assertFalse(main.eval_cond(cond,{'event.customer.segment':'STUDENT','event.customer.age_band':'18-25','event.amount':49999}))
+  self.assertFalse(main.eval_cond(cond,{'event.customer.segment':'GENERAL','event.customer.age_band':'18-25','event.amount':50000}))
+ def test_lists_stop_before_the_next_condition(self):
+  rule={'id':'x','priority':1,'enabled':True,'text':'If all of these: the amount is 50000 Taka or more, the rail is one of these: NPSB, RTGS, and the memo contains any of these, ignoring case: "Cash", "Gift", then decline it as mule activity and keep checking the rest.'}
+  cond=main.compile_rule(rule)['when']
+  leaves=cond['all']
+  self.assertEqual(leaves[1],{'fact':'event.rail','op':'in','value':['NPSB','RTGS']})
+  self.assertEqual(leaves[2],{'fact':'event.memo','op':'contains_any','value':['Cash','Gift']})
+ def test_age_band_60_plus_is_not_number_60(self):
+  rule={'id':'x','priority':1,'enabled':True,'text':'If the customer age band is 60+, approve it with no fraud reason and keep checking the rest.'}
+  cond=main.compile_rule(rule)['when']
+  self.assertTrue(main.eval_cond(cond,{'event.customer.age_band':'60+'}))
+  self.assertFalse(main.eval_cond(cond,{'event.customer.age_band':'18-25'}))
  def test_state_survives_store_reload(self):
   start=copy.deepcopy(self.sample['deliveries'][0]['event']);n=main.Night(start)
   response=n.accept(start); snapshot=n.export_state(); restored=main.Night.restore_state(snapshot)
@@ -142,3 +160,4 @@ class NightWatchChecks(unittest.TestCase):
    self.assertIsNone(main.validate(item['event']))
 
 if __name__=='__main__':unittest.main(verbosity=2)
+
